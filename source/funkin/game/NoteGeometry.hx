@@ -47,19 +47,19 @@ class NoteGeometry
 	/** True si el shader fallo una vez; no se vuelve a intentar. */
 	static var __unavailable:Bool = false;
 
-	static var __uUvRect:ShaderParameter = null;
-	static var __uSize:ShaderParameter = null;
-	static var __uOffsetTL:ShaderParameter = null;
-	static var __uOffsetTR:ShaderParameter = null;
-	static var __uOffsetBL:ShaderParameter = null;
-	static var __uOffsetBR:ShaderParameter = null;
-	static var __uTintTL:ShaderParameter = null;
-	static var __uTintTR:ShaderParameter = null;
-	static var __uTintBL:ShaderParameter = null;
-	static var __uTintBR:ShaderParameter = null;
-	static var __uPerspective:ShaderParameter = null;
-	static var __uCurve:ShaderParameter = null;
-	static var __uWave:ShaderParameter = null;
+	static var __uUvRect:ShaderParameter<Float> = null;
+	static var __uSize:ShaderParameter<Float> = null;
+	static var __uOffsetTL:ShaderParameter<Float> = null;
+	static var __uOffsetTR:ShaderParameter<Float> = null;
+	static var __uOffsetBL:ShaderParameter<Float> = null;
+	static var __uOffsetBR:ShaderParameter<Float> = null;
+	static var __uTintTL:ShaderParameter<Float> = null;
+	static var __uTintTR:ShaderParameter<Float> = null;
+	static var __uTintBL:ShaderParameter<Float> = null;
+	static var __uTintBR:ShaderParameter<Float> = null;
+	static var __uPerspective:ShaderParameter<Float> = null;
+	static var __uCurve:ShaderParameter<Float> = null;
+	static var __uWave:ShaderParameter<Float> = null;
 
 	// Buffers reusados: los uniforms se asignan por referencia y OpenFL los lee
 	// al dibujar, asi que no hace falta crear arrays nuevos por nota/frame.
