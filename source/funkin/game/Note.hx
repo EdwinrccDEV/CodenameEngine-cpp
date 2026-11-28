@@ -16,6 +16,15 @@ class Note extends FlxSprite
 {
 	public var extra:Map<String, Dynamic> = [];
 
+	/**
+	 * Geometria avanzada de esta nota (esquinas, tinte por vertice, perspectiva,
+	 * curva, onda). Es `null` hasta que un modchart la pide, y mientras sea
+	 * `null` la nota se dibuja exactamente como siempre.
+	 *
+	 * Ver `setVertexOffset`, `setVertexAlpha`, `setPerspective`, `setWave`.
+	 */
+	public var geometry:NoteGeometry = null;
+
 	public var strumTime:Float = 0;
 
 	public var mustPress(get, never):Bool;
@@ -296,6 +305,9 @@ class Note extends FlxSprite
 	@:dox(hide) static var __lastStrumHalfH:Float = 0;
 
 	override function draw() {
+		// Solo las notas que pidieron geometria pagan este costo; el resto ni entra.
+		if (geometry != null && geometry.enabled) geometry.apply(this);
+
 		@:privateAccess var oldDefaultCameras = FlxCamera._defaultCameras;
 		@:privateAccess if (__strumCameras != null) FlxCamera._defaultCameras = __strumCameras;
 
@@ -368,6 +380,54 @@ class Note extends FlxSprite
 	public var earlyPressWindow:Float = Flags.EARLY_HIT_WINDOW_RANGE;
 	public var latePressWindow:Float = Flags.LATE_HIT_WINDOW_RANGE;
 
+	/** Crea (o devuelve) la geometria de esta nota. */
+	public function ensureGeometry():NoteGeometry {
+		if (geometry == null) geometry = new NoteGeometry();
+		return geometry;
+	}
+
+	/**
+	 * Mueve una esquina del quad, en pixeles del frame.
+	 * @param corner 0 = arriba-izq, 1 = arriba-der, 2 = abajo-izq, 3 = abajo-der (`NoteGeometry.CORNER_*`).
+	 */
+	public inline function setVertexOffset(corner:Int, x:Float, y:Float):Void
+		ensureGeometry().setOffset(corner, x, y);
+
+	/** Tinte RGB (`0xRRGGBB`) de una esquina; el alpha se toca con `setVertexAlpha`. */
+	public inline function setVertexColor(corner:Int, color:Int):Void
+		ensureGeometry().setColor(corner, color);
+
+	/** Alpha de una esquina (0..1), degradados y fades por vertice. */
+	public inline function setVertexAlpha(corner:Int, alpha:Float):Void
+		ensureGeometry().setAlpha(corner, alpha);
+
+	/** Tinte RGBA de una esquina sin pasar por hex. */
+	public inline function setVertexTint(corner:Int, r:Float, g:Float, b:Float, a:Float = 1.0):Void
+		ensureGeometry().setTint(corner, r, g, b, a);
+
+	/** 0 = recto, > 0 angosta la parte de arriba de la nota (trapecio). */
+	public inline function setPerspective(amount:Float):Void
+		ensureGeometry().setPerspective(amount);
+
+	/** Arquea la nota (0 = recto). */
+	public inline function setCurve(amount:Float):Void
+		ensureGeometry().setCurve(amount);
+
+	/** Onda en X: amplitud en pixeles, frecuencia en ciclos, velocidad. */
+	public inline function setWave(amplitude:Float, frequency:Float, speed:Float = 1.0):Void
+		ensureGeometry().setWave(amplitude, frequency, speed);
+
+	/**
+	 * Vuelve la nota a su dibujado normal y suelta el shader.
+	 * Llamalo antes de devolver la nota al pool o al terminar el efecto.
+	 */
+	public function resetGeometry():Void {
+		if (geometry == null) return;
+		geometry.reset();
+		geometry.enabled = false;
+		shader = null;
+	}
+
 	public function updateSustain(strum:Strum) {
 		var scrollSpeed = strum.getScrollSpeed(this);
 
@@ -418,5 +478,7 @@ class Note extends FlxSprite
 		super.destroy();
 
 		clipRect = FlxDestroyUtil.put(clipRect);
+		// El shader es compartido (static), asi que aca solo se suelta la referencia.
+		geometry = null;
 	}
 }
