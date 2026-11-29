@@ -33,11 +33,18 @@ import funkin.backend.system.Conductor;
  */
 class SustainRibbon
 {
-	/** Alto en pixeles de cada tramo de la malla. Mas chico = curva mas suave. */
-	public static var step:Float = 12.0;
+	/**
+	 * Alto en pixeles de cada tramo de la malla. Mas chico = curva mas suave.
+	 *
+	 * Cada tramo es recto: la deformacion se evalua en sus dos extremos y se
+	 * interpola en linea recta. Con `drunk`/`tipsy` grandes hace falta que el
+	 * tramo sea corto respecto de la onda (`NoteMods.waveLength`, 180px), o la
+	 * sustain se ve como una cadena de bloques. 6px da ~30 muestras por ciclo.
+	 */
+	public static var step:Float = 6.0;
 
-	/** Tramos maximos por pedazo de sustain (tope de vertices). */
-	public static inline final MAX_SLICES:Int = 8;
+	/** Tramos maximos por pedazo de sustain (tope de vertices: 4 por tramo). */
+	public static inline final MAX_SLICES:Int = 48;
 
 	/**
 	 * Interruptor de la malla. Apagado, las sustains vuelven a dibujarse como
@@ -48,7 +55,8 @@ class SustainRibbon
 
 	var strips:Array<RibbonStrip> = [];
 	var __pieces:Int = 0;
-	static var __warned:Bool = false;
+	/** Avisos ya emitidos, por motivo: un motivo nuevo si se reporta. */
+	static var __warned:Map<String, Bool> = [];
 
 	public function new() {}
 
@@ -65,6 +73,8 @@ class SustainRibbon
 	 * @return false si el pedazo no se pudo meter (sin atlas, sin strum, frame
 	 *         invalido o tamano cero): el que llama lo dibuja como sprite
 	 *         normal, asi una sustain nunca desaparece por un fallo de la malla.
+	 *         Un pedazo ya consumido por el hold vuelve `true` (esta manejado:
+	 *         no hay nada que dibujar).
 	 */
 	public function addPiece(note:Note):Bool
 	{
@@ -75,12 +85,20 @@ class SustainRibbon
 		final strip = __getStrip(note.graphic);
 		if (!strip.addPiece(note))
 		{
-			// Una sola vez: si la malla no acepta algun pedazo, saber por que en
-			// vez de que las sustains simplemente no aparezcan.
-			if (!__warned)
+			// Pedazo que ya se consumio entero (esta dentro del radio de `eat` del
+			// hold): no hay nada que dibujar y **no** es un fallo. Dibujarlo como
+			// sprite lo devolveria a la pantalla entero y con los mods aplicados
+			// pieza por pieza, que es justo la cadena de bloques con huecos que
+			// pasa al mantener una sustain con `drunk`/`tipsy`.
+			if (strip.lastEaten) return true;
+
+			// Un motivo nuevo por aviso: si la malla no acepta un pedazo, saber
+			// por que en vez de que las sustains simplemente no aparezcan.
+			final reason = strip.lastError;
+			if (!__warned.exists(reason))
 			{
-				__warned = true;
-				FlxG.log.warn('[SustainRibbon] sustain sin malla (' + strip.lastError + '): se dibuja como sprite');
+				__warned.set(reason, true);
+				FlxG.log.warn('[SustainRibbon] sustain sin malla (' + reason + '): se dibuja como sprite');
 			}
 			return false;
 		}
@@ -138,6 +156,9 @@ class RibbonStrip extends FlxStrip
 	/** Motivo del ultimo pedazo rechazado (solo para el aviso de depuracion). */
 	public var lastError:String = '';
 
+	/** True si el ultimo pedazo no aporto geometria por estar ya consumido. */
+	public var lastEaten:Bool = false;
+
 	/** `scrollFactor` de cada vertice (x,y intercalados), en el orden de `vertices`. */
 	var __sf:Array<Float> = [];
 
@@ -187,6 +208,11 @@ class RibbonStrip extends FlxStrip
 	 */
 	public function addPiece(note:Note):Bool
 	{
+		// Estado del pedazo anterior fuera: si no, un pedazo ya consumido se
+		// reportaria con el motivo viejo y se dibujaria como sprite.
+		lastError = '';
+		lastEaten = false;
+
 		// Frame **sin** recortar: el pedazo ya comido se corta mas abajo por
 		// geometria (`eat`); si se usara el frame recortado por `clipRect` el
 		// uv vendria cortado y el corte se aplicaria dos veces.
@@ -367,10 +393,19 @@ class RibbonStrip extends FlxStrip
 			added++;
 		}
 
-		if (added == 0 && lastError == '')
-			lastError = 'sin tramos (slices=' + slices + ', eat=' + eat + ', alto=' + (hh * 2) + ')';
+		if (added == 0)
+		{
+			if (lastError == '')
+			{
+				// Todos los tramos cayeron dentro de `eat`: el pedazo ya no existe,
+				// la malla no lo dibuja y tampoco hay que dibujarlo como sprite.
+				lastEaten = true;
+				return false;
+			}
+			return false;
+		}
 
-		return added > 0;
+		return true;
 	}
 
 	/**
