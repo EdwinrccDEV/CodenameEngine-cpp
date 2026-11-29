@@ -126,6 +126,10 @@ class SustainRibbon
  * `scrollFactor` unico para la tira (cada pedazo puede tener otro) y la unica
  * culling que hace flixel para triangulos -un solo rectangulo por tira- se
  * calcula sobre las coordenadas reales de pantalla.
+ *
+ * En downscroll la camara HUD espeja la Y de cada sprite
+ * (`HudCamera.alterScreenPosition`); la malla hace el mismo espejo o las
+ * sustains terminan al lado contrario de sus notas.
  */
 class RibbonStrip extends FlxStrip
 {
@@ -136,6 +140,12 @@ class RibbonStrip extends FlxStrip
 
 	/** `scrollFactor` de cada vertice (x,y intercalados), en el orden de `vertices`. */
 	var __sf:Array<Float> = [];
+
+	/**
+	 * Centro en Y de cada quad, ya deformado, en el orden de `vertices`.
+	 * Se usa para espejar la malla en downscroll sin dar vuelta su contenido.
+	 */
+	var __quadY:Array<Float> = [];
 
 	/** Buffer reusado con los vertices en espacio de pantalla, por camara. */
 	var __screen:DrawData<Float> = new DrawData<Float>();
@@ -165,6 +175,7 @@ class RibbonStrip extends FlxStrip
 		indices.length = 0;
 		uvtData.length = 0;
 		__sf.splice(0, __sf.length);
+		__quadY.splice(0, __quadY.length);
 		// Vuelve a 0 para que `addPiece` tome el alpha **maximo** de la tira.
 		alpha = 0;
 		colorTransform.alphaMultiplier = 0;
@@ -328,6 +339,10 @@ class RibbonStrip extends FlxStrip
 			__sf.push(sfX);
 			__sf.push(sfY);
 
+			// Centro del quad ya deformado: en downscroll se espeja esto, no
+			// cada vertice, para que la textura quede derecha.
+			__quadY.push((ay + by + cyp + dy) * 0.25);
+
 			final vTop = v0 + (v1 - v0) * t0;
 			final vBottom = v0 + (v1 - v0) * t1;
 
@@ -392,18 +407,45 @@ class RibbonStrip extends FlxStrip
 		{
 			if (camera == null || !camera.visible || !camera.exists) continue;
 
+			// En downscroll el `HudCamera` espeja la **posicion** de cada sprite
+			// (`alterScreenPosition`), sin dar vuelta su contenido. La malla se
+			// dibuja con `drawTriangles` y se saltaba ese espejo, asi que las
+			// sustains salian al lado contrario de sus notas.
+			final mirrorY = __flipsY(camera);
+			final camHeight = camera.height;
+
 			__screen.splice(0, __screen.length);
-			final total = vertices.length;
-			var i = 0;
-			while (i < total)
+			for (q in 0...__quads)
 			{
-				__screen.push(vertices[i] - camera.scroll.x * __sf[i]);
-				__screen.push(vertices[i + 1] - camera.scroll.y * __sf[i + 1]);
-				i += 2;
+				final base = q * 8;
+				// Lo que la camara espeja es la **caja** del sprite, no su
+				// contenido: se compensa el centro del quad para que la textura
+				// quede derecha, como un sprite espejado.
+				final centerY = __quadY[q] - camera.scroll.y * __sf[base + 1];
+				final reflect = camHeight - 2.0 * centerY;
+
+				var i = base;
+				while (i < base + 8)
+				{
+					final sy = vertices[i + 1] - camera.scroll.y * __sf[i + 1];
+					__screen.push(vertices[i] - camera.scroll.x * __sf[i]);
+					__screen.push(mirrorY ? reflect + sy : sy);
+					i += 2;
+				}
 			}
 
 			camera.drawTriangles(graphic, __screen, indices, uvtData, null, null, blend, false, antialiasing, colorTransform, null);
 		}
+	}
+
+	/** True si la camara espeja la Y de cada sprite (downscroll de la HUD). */
+	function __flipsY(camera:FlxCamera):Bool
+	{
+		if (!(camera is HudCamera)) return false;
+		final hud:HudCamera = cast camera;
+		if (!hud.downscroll) return false;
+		final noFlip = hud.noFlip;
+		return noFlip == null || !noFlip.contains(this);
 	}
 
 }

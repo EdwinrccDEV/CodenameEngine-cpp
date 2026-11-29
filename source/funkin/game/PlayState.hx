@@ -30,6 +30,7 @@ import funkin.editors.SaveWarning;
 import funkin.editors.charter.Charter;
 import funkin.editors.charter.CharterSelection;
 import funkin.game.SplashHandler;
+import funkin.game.modchart.ModchartManager;
 import funkin.game.cutscenes.*;
 import funkin.game.scoring.*;
 import funkin.game.scoring.RatingManager.Rating;
@@ -707,6 +708,9 @@ class PlayState extends MusicBeatState
 	@:dox(hide) override public function create()
 	{
 		Note.__customNoteTypeExists = [];
+
+		// Cada cancion arranca con la linea de tiempo y los mods globales limpios.
+		ModchartManager.instance.reset();
 
 		// SCRIPTING & DATA INITIALIZATION
 		#if REGION
@@ -1568,7 +1572,10 @@ class PlayState extends MusicBeatState
 		}
 
 		while(events.length > 0 && events.last().time <= Conductor.songPosition)
-			executeEvent(events.pop());
+							executeEvent(events.pop());
+
+		ModchartManager.instance.update();
+
 
 		if (controls.PAUSE && startedCountdown && canPause)
 			pauseGame();

@@ -92,6 +92,14 @@ class NoteMods
 		return __used;
 
 	/**
+	 * Marca el sistema como en uso sin tocar ningun valor: lo usa
+	 * `ModchartManager` cuando un modchart declara un modificador antes de
+	 * darle un porcentaje.
+	 */
+	public static inline function touch():Void
+		__used = true;
+
+	/**
 	 * True si alguno de los mods que mueven la geometria (`drunk`, `bumpy`,
 	 * `tipsy`, `size`) esta activo para esa columna. `NoteGroup` lo usa para
 	 * decidir si las sustains van por la malla o por sprites normales.
