@@ -68,6 +68,8 @@ class SustainRibbon
 	 */
 	public function addPiece(note:Note):Bool
 	{
+		// Nota que su `Strum` todavia no posiciono: no es un fallo de la malla y
+		// no vale la pena avisar. Se dibuja como sprite como cualquier nota.
 		if (note.graphic == null || note.__strum == null) return false;
 
 		final strip = __getStrip(note.graphic);
@@ -193,7 +195,11 @@ class RibbonStrip extends FlxStrip
 		final cx = __quad[0], cy = __quad[1];
 		var hw = __quad[2], hh = __quad[3];
 		final angle = __quad[4];
-		if (!__finite(cx) || !__finite(cy) || !__finite(hw) || !__finite(hh) || !__finite(angle)) return false;
+		if (!__finite(cx) || !__finite(cy) || !__finite(hw) || !__finite(hh) || !__finite(angle))
+		{
+			lastError = 'quad no finito (c=' + cx + ',' + cy + ', tam=' + hw + 'x' + hh + ', ang=' + angle + ')';
+			return false;
+		}
 		if (hw == 0.0 || hh == 0.0)
 		{
 			lastError = 'tamano cero (scale=' + note.scale.x + 'x' + note.scale.y + ')';
@@ -251,9 +257,17 @@ class RibbonStrip extends FlxStrip
 		if (slices < 1) slices = 1;
 		else if (slices > SustainRibbon.MAX_SLICES) slices = SustainRibbon.MAX_SLICES;
 
+		// Ojo: `FlxUVRect` reusa los campos de `FlxRect` pero guarda **bordes**:
+		// `x` = izquierda, `width` = derecha, `y` = arriba, `height` = abajo.
+		// (no es origen + tamano, como en un `FlxRect` normal)
 		final uv = frame.uv;
-		final u0 = uv.x, u1 = uv.x + uv.width;
-		final v0 = uv.y, v1 = uv.y + uv.height;
+		if (uv == null)
+		{
+			lastError = 'uv nulo';
+			return false;
+		}
+		final u0 = uv.x, u1 = uv.width;
+		final v0 = uv.y, v1 = uv.height;
 
 		var added = 0;
 
@@ -289,7 +303,10 @@ class RibbonStrip extends FlxStrip
 			final dx = __def[0], dy = __def[1]; // abajo-izq
 
 			if (!__finite(ax) || !__finite(ay) || !__finite(bx) || !__finite(by) || !__finite(cxp) || !__finite(cyp) || !__finite(dx) || !__finite(dy))
+			{
+				lastError = 'vertice no finito';
 				continue;
+			}
 
 			final baseIndex = Std.int(vertices.length / 2);
 
@@ -334,6 +351,9 @@ class RibbonStrip extends FlxStrip
 			__quads++;
 			added++;
 		}
+
+		if (added == 0 && lastError == '')
+			lastError = 'sin tramos (slices=' + slices + ', eat=' + eat + ', alto=' + (hh * 2) + ')';
 
 		return added > 0;
 	}
