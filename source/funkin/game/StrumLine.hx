@@ -94,6 +94,11 @@ class StrumLine extends FlxTypedGroup<Strum> {
 	 * Extra data that can be added to the strum line.
 	**/
 	public var extra:Map<String, Dynamic> = [];
+	/**
+	 * Modificadores de notas de esta columna (estilo NotITG).
+	 * Se suman a los globales de `NoteMods`; ver `funkin.game.NoteMods`.
+	**/
+	public var mods:ModSet = new ModSet();
 
 	private function get_ghostTapping() {
 		if (this.ghostTapping != null) return this.ghostTapping;

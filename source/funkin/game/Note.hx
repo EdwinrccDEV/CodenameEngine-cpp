@@ -333,11 +333,11 @@ class Note extends FlxSprite
 
 			x = -origin.x + offset.x + (originalY * __lastAngleCos + originalX * __lastAngleSin) + __strum.x + __lastStrumHalfW;
 			y = -origin.y + offset.y + (originalY * __lastAngleSin - originalX * __lastAngleCos) + __strum.y + __lastStrumHalfH;
-			super.draw();
+			__drawModded();
 			x = originalX;
 			y = originalY;
 		} else {
-			super.draw();
+			__drawModded();
 		}
 		if (negativeScroll) y += height;
 
@@ -346,6 +346,35 @@ class Note extends FlxSprite
 
 	var __lastDownscrollCam:Bool = false;
 	var __lastX:Float = 0;
+
+	/** Distancia de la nota al receptor, en pixeles: fase de los mods de `NoteMods`. */
+	inline function __modDistance():Float
+		return __strum == null ? Math.abs(y) : Math.abs(y - (__strum.y + __strum.height * 0.5));
+
+	/**
+	 * Dibuja aplicando los mods de `NoteMods` y despues restaura la transform de
+	 * la nota: los mods son solo de dibujado y no deben quedar pegados a la nota.
+	 */
+	function __drawModded():Void
+	{
+		if (!NoteMods.hasActive())
+		{
+			super.draw();
+			return;
+		}
+
+		final oldX = x, oldY = y, oldAngle = angle, oldAlpha = alpha;
+		final oldScaleX = scale.x, oldScaleY = scale.y;
+
+		NoteMods.applyTo(this, __modDistance());
+		super.draw();
+
+		x = oldX;
+		y = oldY;
+		angle = oldAngle;
+		alpha = oldAlpha;
+		scale.set(oldScaleX, oldScaleY);
+	}
 
 	@:noCompletion @:dox(hide) override function isOnScreen(?camera:FlxCamera):Bool {
 		var downscrollCam:Bool = ((camera is HudCamera) ? (cast camera:HudCamera).downscroll : false);
