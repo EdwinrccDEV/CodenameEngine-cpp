@@ -72,14 +72,45 @@ class NoteGroup extends FlxTypedGroup<Note> {
 		__time = __getSongPos() + limit;
 
 		// only draw sustain notes first
+		//
+		// Con mods que deforman, las sustains se juntan en una sola malla por
+		// linea (`SustainRibbon`): los pedazos comparten vertices y la sustain
+		// queda conectada de punta a punta en vez de partirse en bloques.
+		var ribbon:SustainRibbon = null;
+		var ribbonCameras:Array<FlxCamera> = null;
+		var ribbonChecked:Bool = false;
+
 		i = length - 1;
 		__loopSprite = null;
 		while(i >= 0) {
 			__loopSprite = members[i--];
 			if (__loopSprite == null || !__loopSprite.isSustainNote || !__loopSprite.exists || !__loopSprite.visible) continue;
 			if (__loopSprite.strumTime > __time) break;
+
+			if (!ribbonChecked) {
+				ribbonChecked = true;
+				final line = __loopSprite.strumLine;
+				if (line != null && NoteMods.deforms(line)) {
+					final cams = __loopSprite.__strumCameras != null ? __loopSprite.__strumCameras : (_cameras != null ? _cameras : oldDefaultCameras);
+					// Sin camaras la malla no se podria dibujar: mejor seguir con
+					// los sprites de siempre que dejar las sustains en el aire.
+					if (cams != null && cams.length > 0) {
+						ribbon = line.sustainRibbon;
+						ribbonCameras = cams;
+						ribbon.begin();
+					}
+				}
+			}
+
+			if (ribbon != null) {
+				if (ribbon.addPiece(__loopSprite)) continue;
+			}
+
 			__loopSprite.draw();
 		}
+
+		if (ribbon != null)
+			ribbon.draw(ribbonCameras);
 
 		// now do it again but regular notes instead
 		i = length - 1;

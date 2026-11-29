@@ -1,6 +1,7 @@
 package funkin.game;
 
 import flixel.FlxG;
+import flixel.math.FlxAngle;
 
 import funkin.backend.system.Conductor;
 
@@ -90,6 +91,111 @@ class NoteMods
 	public static inline function hasActive():Bool
 		return __used;
 
+	/**
+	 * True si alguno de los mods que mueven la geometria (`drunk`, `bumpy`,
+	 * `tipsy`, `size`) esta activo para esa columna. `NoteGroup` lo usa para
+	 * decidir si las sustains van por la malla o por sprites normales.
+	 *
+	 * Los mods de alpha (`hidden`/`sudden`/`stealth`) no deforman nada, asi que
+	 * no hacen falta la malla: se siguen dibujando los pedazos de siempre.
+	 */
+	public static function deforms(?line:StrumLine):Bool
+	{
+		if (!__used) return false;
+
+		global.resolve();
+		final lineMods = line != null ? line.mods : null;
+		if (lineMods != null) lineMods.resolve();
+
+		if (__deformsSet(global.values)) return true;
+		return lineMods != null && __deformsSet(lineMods.values);
+	}
+
+	/**
+	 * Deforma un vertice de sustain con los mods resueltos de la columna.
+	 *
+	 * Es una funcion **pura de la posicion del vertice**: dos pedazos que
+	 * comparten un vertice lo mueven exactamente igual, por eso la malla de
+	 * `SustainRibbon` no se abre en los empalmes.
+	 *
+	 * @param centerX Linea central del hold a la altura del vertice (para el shear de `tipsy`).
+	 * @param receptorX/Y Centro del receptor.
+	 */
+	public static function deformVertex(?line:StrumLine, x:Float, y:Float, centerX:Float, receptorX:Float, receptorY:Float, out:Array<Float>):Void
+	{
+		global.resolve();
+		final lineMods = line != null ? line.mods : null;
+		if (lineMods != null) lineMods.resolve();
+
+		final g = global.values;
+		final l = lineMods != null ? lineMods.values : null;
+
+		final drunk = __sum(g, l, DRUNK_ID);
+		final bumpy = __sum(g, l, BUMPY_ID);
+		final tipsy = __sum(g, l, TIPSY_ID);
+		final size = __sum(g, l, SIZE_ID);
+
+		final distance = Math.abs(y - receptorY);
+		final t = Conductor.songPosition * 0.001;
+		final length = Math.max(waveLength, 1.0);
+		final wave = distance * (Math.PI * 2.0 / length);
+
+		// tipsy: en un sprite es una rotacion; en la malla se gira el semiancho
+		// de cada tramo alrededor de la linea central, asi la sustain se inclina
+		// sin cortarse.
+		if (tipsy != 0.0)
+		{
+			final theta = tipsy * Math.sin(wave + t * tipsySpeed) * FlxAngle.TO_RAD;
+			final off = x - centerX;
+			x = centerX + off * Math.cos(theta);
+			y += off * Math.sin(theta);
+		}
+
+		// size: se escala alrededor del receptor, asi la base queda pegada a el.
+		if (size != 0.0)
+		{
+			final factor = Math.max(0.01, 1.0 + size);
+			x = receptorX + (x - receptorX) * factor;
+			y = receptorY + (y - receptorY) * factor;
+		}
+
+		if (drunk != 0.0) x += drunk * Math.sin(wave + t * waveSpeed);
+		if (bumpy != 0.0) y += bumpy * Math.sin(wave + t * waveSpeed);
+
+		out[0] = x;
+		out[1] = y;
+	}
+
+	/**
+	 * Multiplicador de alpha de `hidden`/`sudden`/`stealth` a una distancia.
+	 * La malla de sustains no tiene color por vertice (`drawTriangles` no lo
+	 * soporta en flixel), asi que usa un solo alpha por linea.
+	 */
+	public static function alphaAt(?line:StrumLine, distance:Float):Float
+	{
+		global.resolve();
+		final lineMods = line != null ? line.mods : null;
+		if (lineMods != null) lineMods.resolve();
+
+		final g = global.values;
+		final l = lineMods != null ? lineMods.values : null;
+
+		final hidden = __sum(g, l, HIDDEN_ID);
+		final sudden = __sum(g, l, SUDDEN_ID);
+		final stealth = __sum(g, l, STEALTH_ID);
+		if (hidden == 0.0 && sudden == 0.0 && stealth == 0.0) return 1.0;
+
+		// 1 = pegado al receptor, 0 = lejos.
+		final near = fadeDistance <= 0.0 ? 1.0 : __clamp01(1.0 - distance / fadeDistance);
+		var alphaMul = 1.0;
+
+		if (hidden != 0.0) alphaMul *= __clamp01(1.0 - hidden * (1.0 - near));
+		if (sudden != 0.0) alphaMul *= __clamp01(1.0 - sudden * near);
+		if (stealth != 0.0) alphaMul *= __clamp01(1.0 - stealth);
+
+		return alphaMul;
+	}
+
 	// ---------------------------------------------------------------- API
 
 	/** Fija un mod para todas las columnas (o para una sola si se pasa `line`). */
@@ -161,14 +267,7 @@ class NoteMods
 
 		if (hidden != 0.0 || sudden != 0.0 || stealth != 0.0)
 		{
-			// 1 = pegado al receptor, 0 = lejos.
-			final near = fadeDistance <= 0.0 ? 1.0 : __clamp01(1.0 - distance / fadeDistance);
-			var alphaMul = 1.0;
-
-			if (hidden != 0.0) alphaMul *= __clamp01(1.0 - hidden * (1.0 - near));
-			if (sudden != 0.0) alphaMul *= __clamp01(1.0 - sudden * near);
-			if (stealth != 0.0) alphaMul *= __clamp01(1.0 - stealth);
-
+			final alphaMul = alphaAt(note.strumLine, distance);
 			if (alphaMul < 1.0) note.alpha *= alphaMul;
 		}
 
@@ -183,6 +282,12 @@ class NoteMods
 
 	static inline function __clamp01(v:Float):Float
 		return v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
+
+	static inline function __sum(g:Array<Float>, l:Array<Float>, index:Int):Float
+		return l == null ? g[index] : g[index] + l[index];
+
+	static inline function __deformsSet(v:Array<Float>):Bool
+		return v[DRUNK_ID] != 0.0 || v[BUMPY_ID] != 0.0 || v[TIPSY_ID] != 0.0 || v[SIZE_ID] != 0.0;
 
 	/** Indice interno del mod, o -1 si el nombre no existe (avisa una sola vez). */
 	public static function id(name:String):Int

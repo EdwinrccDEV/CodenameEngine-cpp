@@ -99,6 +99,11 @@ class StrumLine extends FlxTypedGroup<Strum> {
 	 * Se suman a los globales de `NoteMods`; ver `funkin.game.NoteMods`.
 	**/
 	public var mods:ModSet = new ModSet();
+	/**
+	 * Malla con la que se dibujan las sustains cuando hay mods de deformacion
+	 * activos; ver `funkin.game.SustainRibbon`.
+	**/
+	@:dox(hide) public var sustainRibbon:SustainRibbon = new SustainRibbon();
 
 	private function get_ghostTapping() {
 		if (this.ghostTapping != null) return this.ghostTapping;
@@ -458,6 +463,7 @@ class StrumLine extends FlxTypedGroup<Strum> {
 
 	override function destroy() {
 		super.destroy();
+		sustainRibbon?.destroy();
 		vocals?.destroy();
 		if (startingPos != null) startingPos.put();
 		notes = FlxDestroyUtil.destroy(notes);

@@ -347,9 +347,50 @@ class Note extends FlxSprite
 	var __lastDownscrollCam:Bool = false;
 	var __lastX:Float = 0;
 
-	/** Distancia de la nota al receptor, en pixeles: fase de los mods de `NoteMods`. */
+	/**
+	 * Distancia del centro de la nota al receptor, en pixeles: fase de los mods
+	 * de `NoteMods`.
+	 *
+	 * Se mide desde el centro (y no desde la esquina) para que la base de una
+	 * sustain y la nota a la que esta pegada compartan la misma fase: si no, el
+	 * hold queda corrido respecto de la flecha.
+	 */
 	inline function __modDistance():Float
-		return __strum == null ? Math.abs(y) : Math.abs(y - (__strum.y + __strum.height * 0.5));
+	{
+		final centerY = y - offset.y + origin.y;
+		return __strum == null ? Math.abs(centerY) : Math.abs(centerY - (__strum.y + __strum.height * 0.5));
+	}
+
+	/**
+	 * Centro, semiejes y angulo del quad de esta nota tal como lo dibujaria
+	 * `draw()` **sin** mods, en espacio de dibujo (las mismas coordenadas que
+	 * `x`/`y`, antes de la camara).
+	 *
+	 * `out = [centroX, centroY, medioAncho, medioAlto, anguloRad]`. Lo usa
+	 * `SustainRibbon` para armar la malla de las sustains.
+	 */
+	@:dox(hide) public function __getDrawQuad(out:Array<Float>):Void
+	{
+		var px = x, py = y;
+		if (isSustainNote && strumRelativePos && lastScrollSpeed < 0) py -= height;
+
+		if (__strum != null && strumRelativePos)
+		{
+			final a = (__noteAngle + 90) * FlxAngle.TO_RAD;
+			final c = Math.cos(a), s = Math.sin(a);
+			out[0] = py * c + px * s + __strum.x + __strum.width * 0.5;
+			out[1] = py * s - px * c + __strum.y + __strum.height * 0.5;
+		}
+		else
+		{
+			out[0] = px - offset.x + origin.x;
+			out[1] = py - offset.y + origin.y;
+		}
+
+		out[2] = 0.5 * frameWidth * scale.x;
+		out[3] = 0.5 * frameHeight * scale.y;
+		out[4] = angle * FlxAngle.TO_RAD;
+	}
 
 	/**
 	 * Dibuja aplicando los mods de `NoteMods` y despues restaura la transform de
