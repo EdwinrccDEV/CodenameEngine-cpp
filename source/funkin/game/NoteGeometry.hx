@@ -192,10 +192,33 @@ class NoteGeometry
 		return corner < 0 ? 0 : (corner > 3 ? 3 : corner);
 	}
 
+	/** True si el material es el de fabrica: no hace falta el shader. */
+	function __isNeutral():Bool
+	{
+		if (perspective != 0.0 || curve != 0.0) return false;
+		if (wave[0] != 0.0 && wave[1] != 0.0) return false;
+
+		for (i in 0...offsets.length)
+			if (offsets[i] != 0.0) return false;
+
+		for (i in 0...tints.length)
+			if (tints[i] != 1.0) return false;
+
+		return true;
+	}
+
 	/** Carga los uniforms en el shader compartido y se lo asigna a la nota. */
 	public function apply(note:Note):Void
 	{
 		if (!enabled) return;
+
+		// Sin material propio no se toca el dibujado: la nota se dibuja igual
+		// que siempre y no depende de que el shader este sano.
+		if (__isNeutral())
+		{
+			if (note.shader == __shader) note.shader = null;
+			return;
+		}
 
 		final shader = __ensureShader();
 		if (shader == null)
@@ -342,7 +365,7 @@ class NoteGeometry
 		__dirty = true;
 	}
 
-	/** Vuelve al quad original (la nota sigue usando el shader hasta `reset`). */
+	/** Vuelve al quad original; con el material neutro la nota deja de usar el shader. */
 	public function reset():Void
 	{
 		for (i in 0...offsets.length) offsets[i] = 0.0;
