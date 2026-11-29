@@ -90,7 +90,7 @@ class NoteGroup extends FlxTypedGroup<Note> {
 			if (!ribbonChecked) {
 				ribbonChecked = true;
 				final line = __loopSprite.strumLine;
-				if (line != null && NoteMods.deforms(line)) {
+				if (line != null && SustainRibbon.enabled && NoteMods.deforms(line)) {
 					final cams = __loopSprite.__strumCameras != null ? __loopSprite.__strumCameras : (_cameras != null ? _cameras : oldDefaultCameras);
 					// Sin camaras la malla no se podria dibujar: mejor seguir con
 					// los sprites de siempre que dejar las sustains en el aire.

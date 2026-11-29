@@ -1,8 +1,11 @@
 package funkin.game;
 
+import flixel.FlxG;
 import flixel.FlxCamera;
 import flixel.FlxStrip;
 import flixel.graphics.FlxGraphic;
+import flixel.graphics.frames.FlxFrame;
+import flixel.graphics.tile.FlxDrawTrianglesItem.DrawData;
 
 import funkin.backend.system.Conductor;
 
@@ -36,8 +39,16 @@ class SustainRibbon
 	/** Tramos maximos por pedazo de sustain (tope de vertices). */
 	public static inline final MAX_SLICES:Int = 8;
 
+	/**
+	 * Interruptor de la malla. Apagado, las sustains vuelven a dibujarse como
+	 * sprites de siempre (util para comparar desde un modchart:
+	 * `SustainRibbon.enabled = false;`).
+	 */
+	public static var enabled:Bool = true;
+
 	var strips:Array<RibbonStrip> = [];
 	var __pieces:Int = 0;
+	static var __warned:Bool = false;
 
 	public function new() {}
 
@@ -51,19 +62,32 @@ class SustainRibbon
 
 	/**
 	 * Agrega un pedazo de sustain a la malla.
-	 * @return false si el pedazo no se pudo meter (sin atlas o sin strum): el
-	 *         que llama lo dibuja como sprite normal.
+	 * @return false si el pedazo no se pudo meter (sin atlas, sin strum, frame
+	 *         invalido o tamano cero): el que llama lo dibuja como sprite
+	 *         normal, asi una sustain nunca desaparece por un fallo de la malla.
 	 */
 	public function addPiece(note:Note):Bool
 	{
 		if (note.graphic == null || note.__strum == null) return false;
 
-		__getStrip(note.graphic).addPiece(note);
+		final strip = __getStrip(note.graphic);
+		if (!strip.addPiece(note))
+		{
+			// Una sola vez: si la malla no acepta algun pedazo, saber por que en
+			// vez de que las sustains simplemente no aparezcan.
+			if (!__warned)
+			{
+				__warned = true;
+				FlxG.log.warn('[SustainRibbon] sustain sin malla (' + strip.lastError + '): se dibuja como sprite');
+			}
+			return false;
+		}
+
 		__pieces++;
 		return true;
 	}
 
-	/** Dibuja la malla completa (una pasada por atlas). */
+	/** Dibuja la malla completa (una pasada por camara y atlas). */
 	public function draw(?cameras:Array<FlxCamera>):Void
 	{
 		if (__pieces == 0) return;
@@ -92,14 +116,27 @@ class SustainRibbon
 }
 
 /**
- * Una `FlxStrip` por atlas. Los vertices van en espacio de dibujo (las mismas
- * coordenadas que usan las notas antes de la camara) y la tira se posiciona en
- * `0,0` con el mismo `scrollFactor` que las notas, asi que la camara la mueve
- * igual que a un sprite.
+ * Una `FlxStrip` por atlas.
+ *
+ * Los vertices se guardan en coordenadas de dibujo (las mismas que usan las
+ * notas antes de la camara) y **al dibujar** se les resta el scroll de cada
+ * camara con el `scrollFactor` de su propio pedazo. Asi no hay un
+ * `scrollFactor` unico para la tira (cada pedazo puede tener otro) y la unica
+ * culling que hace flixel para triangulos -un solo rectangulo por tira- se
+ * calcula sobre las coordenadas reales de pantalla.
  */
 class RibbonStrip extends FlxStrip
 {
 	var __quads:Int = 0;
+
+	/** Motivo del ultimo pedazo rechazado (solo para el aviso de depuracion). */
+	public var lastError:String = '';
+
+	/** `scrollFactor` de cada vertice (x,y intercalados), en el orden de `vertices`. */
+	var __sf:Array<Float> = [];
+
+	/** Buffer reusado con los vertices en espacio de pantalla, por camara. */
+	var __screen:DrawData<Float> = new DrawData<Float>();
 
 	// Buffers reusados: no se asigna ni un array por frame.
 	var __quad:Array<Float> = [0.0, 0.0, 0.0, 0.0, 0.0];
@@ -109,6 +146,14 @@ class RibbonStrip extends FlxStrip
 	{
 		super();
 		antialiasing = true;
+		// La tira vive en el origen: los vertices ya traen la posicion final.
+		x = 0.0;
+		y = 0.0;
+		scrollFactor.set(0, 0);
+		offset.set(0, 0);
+		// `addPiece` sube el alpha al maximo de los pedazos (ver `begin`).
+		alpha = 0;
+		colorTransform.alphaMultiplier = 0;
 	}
 
 	public function begin():Void
@@ -117,23 +162,43 @@ class RibbonStrip extends FlxStrip
 		vertices.length = 0;
 		indices.length = 0;
 		uvtData.length = 0;
+		__sf.splice(0, __sf.length);
+		// Vuelve a 0 para que `addPiece` tome el alpha **maximo** de la tira.
+		alpha = 0;
+		colorTransform.alphaMultiplier = 0;
 	}
 
-	public function addPiece(note:Note):Void
+	/**
+	 * @return false si el pedazo no aporto geometria (frame nulo, tamano cero
+	 *         o coordenadas no finitas): el que llama lo dibuja como sprite.
+	 */
+	public function addPiece(note:Note):Bool
 	{
 		// Frame **sin** recortar: el pedazo ya comido se corta mas abajo por
-		// geometria (`eat`); si se usara `note.frame` el uv vendria recortado
-		// por `clipRect` y el corte se aplicaria dos veces.
+		// geometria (`eat`); si se usara el frame recortado por `clipRect` el
+		// uv vendria cortado y el corte se aplicaria dos veces.
 		final frameIndex = note.animation != null ? note.animation.frameIndex : -1;
-		final frame = (note.frames != null && frameIndex >= 0) ? note.frames.frames[frameIndex] : note.frame;
-		if (frame == null) return;
+		var frame:FlxFrame = null;
+		if (note.frames != null && frameIndex >= 0 && frameIndex < note.frames.frames.length)
+			frame = note.frames.frames[frameIndex];
+		if (frame == null) frame = note.frame; // ultimo recurso: el frame actual
+		if (frame == null)
+		{
+			lastError = 'frame nulo';
+			return false;
+		}
 
 		// Quad del pedazo tal como lo dibujaria `Note.draw()` sin mods.
 		note.__getDrawQuad(__quad);
 		final cx = __quad[0], cy = __quad[1];
 		var hw = __quad[2], hh = __quad[3];
 		final angle = __quad[4];
-		if (hw == 0.0 || hh == 0.0) return;
+		if (!__finite(cx) || !__finite(cy) || !__finite(hw) || !__finite(hh) || !__finite(angle)) return false;
+		if (hw == 0.0 || hh == 0.0)
+		{
+			lastError = 'tamano cero (scale=' + note.scale.x + 'x' + note.scale.y + ')';
+			return false;
+		}
 
 		// `flipX`/`flipY` en flixel espejan el quad; aca se espeja igual para
 		// que el uv siga apuntando a la misma esquina del frame.
@@ -144,18 +209,25 @@ class RibbonStrip extends FlxStrip
 		final receptorX = strum.x + strum.width * 0.5;
 		final receptorY = strum.y + strum.height * 0.5;
 		final line = note.strumLine;
+		final sfX = note.scrollFactor.x;
+		final sfY = note.scrollFactor.y;
 
 		if (__quads == 0)
 		{
 			// Propiedades comunes a la linea; el alpha es uno solo para toda la
 			// malla porque drawTriangles no tiene color por vertice.
-			alpha = note.alpha * NoteMods.alphaAt(line, Math.abs(cy - receptorY));
 			blend = note.blend;
 			antialiasing = note.antialiasing;
-			scrollFactor.set(note.scrollFactor.x, note.scrollFactor.y);
-			x = 0.0;
-			y = 0.0;
-			offset.set(0, 0);
+		}
+
+		// El alpha de la tira es el **maximo** de sus pedazos: si se tomara el
+		// del primero, un solo pedazo ya consumido (alpha 0) apagaria todas las
+		// sustains de la linea.
+		final a = note.alpha * NoteMods.alphaAt(line, Math.abs(cy - receptorY));
+		if (a > alpha)
+		{
+			alpha = a;
+			colorTransform.alphaMultiplier = a;
 		}
 
 		// Parte ya consumida del hold, medida desde el receptor (px).
@@ -183,6 +255,8 @@ class RibbonStrip extends FlxStrip
 		final u0 = uv.x, u1 = uv.x + uv.width;
 		final v0 = uv.y, v1 = uv.y + uv.height;
 
+		var added = 0;
+
 		for (j in 0...slices)
 		{
 			var t0 = j / slices;
@@ -202,27 +276,40 @@ class RibbonStrip extends FlxStrip
 			final centerX1 = topX + (botX - topX) * t1;
 			final centerY1 = topY + (botY - topY) * t1;
 
+			// Los 4 vertices se deforman **antes** de empujar nada: si uno sale
+			// mal, el quad entero se descarta y `vertices`/`uvtData` no se
+			// desincronizan (openfl exige longitudes iguales).
+			NoteMods.deformVertex(line, centerX0 - rightX, centerY0 - rightY, centerX0, receptorX, receptorY, __def);
+			final ax = __def[0], ay = __def[1]; // arriba-izq
+			NoteMods.deformVertex(line, centerX0 + rightX, centerY0 + rightY, centerX0, receptorX, receptorY, __def);
+			final bx = __def[0], by = __def[1]; // arriba-der
+			NoteMods.deformVertex(line, centerX1 + rightX, centerY1 + rightY, centerX1, receptorX, receptorY, __def);
+			final cxp = __def[0], cyp = __def[1]; // abajo-der
+			NoteMods.deformVertex(line, centerX1 - rightX, centerY1 - rightY, centerX1, receptorX, receptorY, __def);
+			final dx = __def[0], dy = __def[1]; // abajo-izq
+
+			if (!__finite(ax) || !__finite(ay) || !__finite(bx) || !__finite(by) || !__finite(cxp) || !__finite(cyp) || !__finite(dx) || !__finite(dy))
+				continue;
+
 			final baseIndex = Std.int(vertices.length / 2);
 
-			// arriba-izq
-			NoteMods.deformVertex(line, centerX0 - rightX, centerY0 - rightY, centerX0, receptorX, receptorY, __def);
-			vertices.push(__def[0]);
-			vertices.push(__def[1]);
+			vertices.push(ax);
+			vertices.push(ay);
+			vertices.push(bx);
+			vertices.push(by);
+			vertices.push(cxp);
+			vertices.push(cyp);
+			vertices.push(dx);
+			vertices.push(dy);
 
-			// arriba-der
-			NoteMods.deformVertex(line, centerX0 + rightX, centerY0 + rightY, centerX0, receptorX, receptorY, __def);
-			vertices.push(__def[0]);
-			vertices.push(__def[1]);
-
-			// abajo-der
-			NoteMods.deformVertex(line, centerX1 + rightX, centerY1 + rightY, centerX1, receptorX, receptorY, __def);
-			vertices.push(__def[0]);
-			vertices.push(__def[1]);
-
-			// abajo-izq
-			NoteMods.deformVertex(line, centerX1 - rightX, centerY1 - rightY, centerX1, receptorX, receptorY, __def);
-			vertices.push(__def[0]);
-			vertices.push(__def[1]);
+			__sf.push(sfX);
+			__sf.push(sfY);
+			__sf.push(sfX);
+			__sf.push(sfY);
+			__sf.push(sfX);
+			__sf.push(sfY);
+			__sf.push(sfX);
+			__sf.push(sfY);
 
 			final vTop = v0 + (v1 - v0) * t0;
 			final vBottom = v0 + (v1 - v0) * t1;
@@ -245,8 +332,19 @@ class RibbonStrip extends FlxStrip
 			indices.push(baseIndex + 3);
 
 			__quads++;
+			added++;
 		}
+
+		return added > 0;
 	}
+
+	/**
+	 * True si el numero es finito: un solo vertice NaN o infinito arruinaria
+	 * el rectangulo de culling de la tira entera y las sustains de la linea
+	 * desaparecerian sin error.
+	 */
+	static inline function __finite(v:Float):Bool
+		return v == v && v != Math.POSITIVE_INFINITY && v != Math.NEGATIVE_INFINITY;
 
 	public function drawStrip(?cameras:Array<FlxCamera>):Void
 	{
@@ -256,4 +354,36 @@ class RibbonStrip extends FlxStrip
 		this.cameras = cameras;
 		draw();
 	}
+
+	/**
+	 * Igual que `FlxStrip.draw()`, pero con los vertices ya en espacio de
+	 * pantalla (resta el scroll de cada camara con el `scrollFactor` del
+	 * pedazo) y sin `position`: asi el culling de flixel ve las coordenadas
+	 * reales y no depende de un `scrollFactor` compartido por toda la tira.
+	 */
+	override public function draw():Void
+	{
+		if (alpha == 0 || graphic == null || __quads == 0) return;
+
+		final cams = getCamerasLegacy();
+		if (cams == null) return;
+
+		for (camera in cams)
+		{
+			if (camera == null || !camera.visible || !camera.exists) continue;
+
+			__screen.splice(0, __screen.length);
+			final total = vertices.length;
+			var i = 0;
+			while (i < total)
+			{
+				__screen.push(vertices[i] - camera.scroll.x * __sf[i]);
+				__screen.push(vertices[i + 1] - camera.scroll.y * __sf[i + 1]);
+				i += 2;
+			}
+
+			camera.drawTriangles(graphic, __screen, indices, uvtData, null, null, blend, false, antialiasing, colorTransform, null);
+		}
+	}
+
 }
